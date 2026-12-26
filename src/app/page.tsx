@@ -30,6 +30,7 @@ import {
   Package,
   RefreshCw,
 } from 'lucide-react';
+import { ConfettiBurst } from '@/components/ConfettiBurst';
 
 interface UserProfile {
   id: string;
@@ -112,6 +113,13 @@ interface SpeechRecognitionLike {
 const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'];
 const ALLERGEN_OPTIONS = ['peanut', 'dairy', 'gluten', 'soy', 'egg', 'tree_nut', 'shellfish'];
 const LIFECYCLE = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'];
+const ORDER_PROGRESS: Record<string, number> = {
+  PLACED: 20,
+  ACCEPTED: 40,
+  PREPARING: 65,
+  OUT_FOR_DELIVERY: 85,
+  DELIVERED: 100,
+};
 
 function getTimeSuggestion(): { label: string; prompt: string } {
   const hr = new Date().getHours();
@@ -134,16 +142,16 @@ function getToolLabel(tool: string, running?: boolean, isError?: boolean): strin
     return 'Action could not be completed';
   }
   const labels: Record<string, [string, string]> = {
-    search_restaurants: ['Searching restaurants...', 'Searched restaurants'],
-    get_menu: ['Checking restaurant menu...', 'Checked menu'],
-    add_to_cart: ['Updating your cart...', 'Updated cart'],
-    view_cart: ['Checking your cart...', 'Checked cart'],
-    preview_order: ['Preparing order preview...', 'Order preview ready'],
-    place_order: ['Placing your order...', 'Order placed'],
-    track_order: ['Checking live order status...', 'Checked order status'],
-    cancel_order: ['Cancelling order...', 'Order cancelled'],
+    search_restaurants: ['Searching restaurants', 'Searched restaurants'],
+    get_menu: ['Checking restaurant menu', 'Checked menu'],
+    add_to_cart: ['Updating your cart', 'Updated cart'],
+    view_cart: ['Checking your cart', 'Checked cart'],
+    preview_order: ['Preparing order preview', 'Order preview ready'],
+    place_order: ['Placing your order', 'Order placed'],
+    track_order: ['Checking live order status', 'Checked order status'],
+    cancel_order: ['Cancelling order', 'Order cancelled'],
   };
-  const pair = labels[tool] || ['Processing...', 'Done'];
+  const pair = labels[tool] || ['Processing', 'Done'];
   return running ? pair[0] : pair[1];
 }
 
@@ -169,7 +177,6 @@ function renderFormattedMessage(content: string) {
         const trimmed = line.trim();
         if (!trimmed) return <div key={idx} className="h-1" />;
 
-        // Bullet points starting with "- " or "* "
         if (/^[-*]\s+/.test(trimmed)) {
           const body = trimmed.replace(/^[-*]\s+/, '');
           return (
@@ -180,7 +187,6 @@ function renderFormattedMessage(content: string) {
           );
         }
 
-        // Numbered list items like "1. "
         const numMatch = trimmed.match(/^(\d+\.)\s+(.*)$/);
         if (numMatch) {
           return (
@@ -203,10 +209,19 @@ export default function HomePage() {
   const [loadingAuth, setLoadingAuth] = useState(true);
   const [showIntro, setShowIntro] = useState(false);
 
-function triggerLoginIntro() {
-  setShowIntro(true);
-  setTimeout(() => setShowIntro(false), 4200);
-}
+  // Micro-interaction states
+  const [showConfetti, setShowConfetti] = useState(false);
+  const [cartFlash, setCartFlash] = useState(false);
+
+  function triggerLoginIntro() {
+    setShowIntro(true);
+    setTimeout(() => setShowIntro(false), 4200);
+  }
+
+  function triggerConfetti() {
+    setShowConfetti(true);
+    setTimeout(() => setShowConfetti(false), 2600);
+  }
 
   // Auth form state
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('signup');
@@ -248,6 +263,14 @@ function triggerLoginIntro() {
   });
   const [orders, setOrders] = useState<OrderRecord[]>([]);
   const [activeTab, setActiveTab] = useState<'cart' | 'orders'>('cart');
+
+  // Cart Pop Flash trigger whenever cart items or total updates
+  useEffect(() => {
+    if (cart.empty || cart.items.length === 0) return;
+    setCartFlash(true);
+    const t = setTimeout(() => setCartFlash(false), 600);
+    return () => clearTimeout(t);
+  }, [cart.items.length, cart.total, cart.empty]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -399,7 +422,10 @@ function triggerLoginIntro() {
   function speakText(text: string) {
     if (!voiceReplyEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
-    const clean = text.replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, '').replace(/[*#`_]/g, '').slice(0, 350);
+    const clean = text
+      .replace(/[\p{Emoji_Presentation}\p{Extended_Pictographic}]/gu, '')
+      .replace(/[*#`_]/g, '')
+      .slice(0, 350);
     const utter = new SpeechSynthesisUtterance(clean);
     utter.lang = 'en-IN';
     utter.rate = 1.05;
@@ -519,8 +545,11 @@ function triggerLoginIntro() {
           } else if (eventName === 'state_sync') {
             if (payload.cart) setCart(payload.cart);
             if (payload.orders) {
+              if (payload.orders.length > orders.length) {
+                setActiveTab('orders');
+                triggerConfetti();
+              }
               setOrders(payload.orders);
-              if (payload.orders.length > orders.length) setActiveTab('orders');
             }
           } else if (eventName === 'done') {
             setMessages((prev) =>
@@ -626,7 +655,7 @@ function triggerLoginIntro() {
           <button
             onClick={handleQuickDemo}
             disabled={authSubmitting}
-            className="w-full mb-5 py-3 px-4 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-lg shadow-orange-500/20 transition cursor-pointer disabled:opacity-60"
+            className="w-full mb-5 py-3 px-4 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-lg shadow-orange-500/20 transition cursor-pointer disabled:opacity-60 chip-glow"
           >
             <Sparkles className="w-4 h-4" />
             1-Click Instant Demo (Bengaluru • Veg • No Peanuts)
@@ -783,6 +812,8 @@ function triggerLoginIntro() {
   // MAIN WORKSPACE
   return (
     <div className="h-screen flex flex-col bg-[#0B0E14] text-slate-100 overflow-hidden">
+      <ConfettiBurst active={showConfetti} />
+
       {showIntro && (
         <div className="fixed inset-0 z-[100] bg-[#04060A] flex flex-col items-center justify-center overflow-hidden animate-intro-overlay pointer-events-auto">
           <div className="absolute w-80 h-80 rounded-full bg-orange-500/20 blur-3xl pointer-events-none" />
@@ -791,16 +822,17 @@ function triggerLoginIntro() {
               T
             </span>
             <span className="inline-block overflow-hidden whitespace-nowrap align-baseline pb-4 pr-2 leading-normal text-5xl sm:text-7xl font-extrabold tracking-tight text-white animate-wordmark-swipe">
-  wiggy Genie
-</span>
+              wiggy Genie
+            </span>
           </div>
           <p className="mt-4 text-xs sm:text-sm uppercase tracking-[0.35em] text-slate-400 animate-tagline-fade">
             AI Food Ordering • Over MCP
           </p>
         </div>
       )}
+
       {/* Top Navbar */}
-      <header className="h-16 shrink-0 border-b border-slate-800/80 bg-[#0F131D]/90 backdrop-blur-md px-4 lg:px-6 flex items-center justify-between">
+      <header className="h-16 shrink-0 border-b border-slate-800/80 glass-panel px-4 lg:px-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 flex items-center justify-center shadow-md shadow-orange-500/20">
             <Sparkles className="w-5 h-5 text-white" />
@@ -833,7 +865,7 @@ function triggerLoginIntro() {
           <button
             onClick={copyMcpToken}
             title="Copy Bearer Token for Claude Desktop / Cursor / MCP Inspector"
-            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 transition cursor-pointer"
+            className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 transition cursor-pointer chip-glow"
           >
             {copiedToken ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5 text-orange-400" />}
             {copiedToken ? 'MCP Token Copied!' : 'Copy MCP Token'}
@@ -853,7 +885,7 @@ function triggerLoginIntro() {
 
           <button
             onClick={() => setShowProfileModal(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 transition cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-xs font-medium text-slate-200 transition cursor-pointer chip-glow"
           >
             <User className="w-3.5 h-3.5 text-orange-400" />
             <span className="hidden md:inline">Profile & Guardrails</span>
@@ -873,17 +905,17 @@ function triggerLoginIntro() {
       <div className="flex-1 flex overflow-hidden">
         {/* LEFT/CENTER: Streaming Chat */}
         <main className="flex-1 flex flex-col min-w-0">
-       <div
-         className="flex-1 overflow-y-auto px-4 lg:px-8 py-6 space-y-5"
-         style={{
-           backgroundImage: "url('/chat-bg.png')",
-           backgroundRepeat: 'repeat',
-           backgroundSize: '500px auto',
-         }}
-       >
+          <div
+            className="flex-1 overflow-y-auto px-4 lg:px-8 py-6 space-y-5"
+            style={{
+              backgroundImage: "url('/chat-bg.png')",
+              backgroundRepeat: 'repeat',
+              backgroundSize: '500px auto',
+            }}
+          >
             {messages.length === 0 && (
-              <div className="max-w-2xl mx-auto mt-8 text-center">
-                <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-orange-500/20 to-amber-500/10 border border-orange-500/30 flex items-center justify-center">
+              <div className="max-w-2xl mx-auto mt-8 text-center animate-msg-in">
+                <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-orange-500/20 to-amber-500/10 border border-orange-500/30 flex items-center justify-center shadow-lg shadow-orange-500/10">
                   <Sparkles className="w-8 h-8 text-orange-400" />
                 </div>
                 <h2 className="text-2xl font-bold text-white mb-2">
@@ -905,7 +937,7 @@ function triggerLoginIntro() {
                     <button
                       key={q.label}
                       onClick={() => sendMessage(q.prompt)}
-                      className="p-3.5 rounded-xl bg-[#131823] hover:bg-[#1A2130] border border-slate-800 hover:border-orange-500/40 transition text-left cursor-pointer group"
+                      className="p-3.5 rounded-xl bg-[#131823]/90 hover:bg-[#1A2130] border border-slate-800 text-left cursor-pointer group chip-glow"
                     >
                       <div className="text-xs font-semibold text-orange-400 mb-1">{q.label}</div>
                       <div className="text-xs text-slate-300 group-hover:text-white line-clamp-2">{q.prompt}</div>
@@ -915,14 +947,18 @@ function triggerLoginIntro() {
               </div>
             )}
 
-{messages.map((m) => (
-              <div key={m.id} className={`max-w-3xl mx-auto flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
+            {messages.map((m) => (
+              <div key={m.id} className={`max-w-3xl mx-auto flex flex-col animate-msg-in ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
                 {m.role === 'assistant' && m.tools && m.tools.length > 0 && (
                   <div className="mb-2 flex flex-wrap gap-1.5">
                     {m.tools.map((t, idx) => (
                       <div
                         key={`${m.id}-${idx}`}
-                        className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#121722]/90 border border-slate-800 text-xs text-slate-300"
+                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs ${
+                          t.running
+                            ? 'animate-tool-shimmer border-orange-500/40 text-orange-200'
+                            : 'bg-[#121722]/90 border-slate-800 text-slate-300'
+                        }`}
                       >
                         {t.running ? (
                           <Loader2 className="w-3.5 h-3.5 text-orange-400 animate-spin" />
@@ -932,6 +968,13 @@ function triggerLoginIntro() {
                           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
                         )}
                         <span>{getToolLabel(t.tool, t.running, t.is_error)}</span>
+                        {t.running && (
+                          <span className="inline-flex items-center gap-1 ml-1">
+                            <span className="w-1.5 h-1.5 rounded-full bg-orange-400 thinking-dot" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-orange-400 thinking-dot" />
+                            <span className="w-1.5 h-1.5 rounded-full bg-orange-400 thinking-dot" />
+                          </span>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -941,7 +984,7 @@ function triggerLoginIntro() {
                   className={`px-4 py-3 rounded-2xl text-sm leading-relaxed max-w-[90%] ${
                     m.role === 'user'
                       ? 'bg-gradient-to-r from-orange-500 to-amber-500 text-white rounded-br-sm shadow-md shadow-orange-500/15 whitespace-pre-wrap'
-                      : 'bg-[#141A26]/95 border border-slate-800 text-slate-100 rounded-bl-sm'
+                      : 'bg-[#141A26]/95 border border-slate-800 text-slate-100 rounded-bl-sm backdrop-blur-sm'
                   }`}
                 >
                   {m.content ? (
@@ -951,7 +994,11 @@ function triggerLoginIntro() {
                       m.content
                     )
                   ) : sending ? (
-                    <Loader2 className="w-4 h-4 animate-spin text-orange-400" />
+                    <span className="inline-flex items-center gap-1.5 py-1">
+                      <span className="w-2 h-2 rounded-full bg-orange-400 thinking-dot" />
+                      <span className="w-2 h-2 rounded-full bg-orange-400 thinking-dot" />
+                      <span className="w-2 h-2 rounded-full bg-orange-400 thinking-dot" />
+                    </span>
                   ) : (
                     ''
                   )}
@@ -962,7 +1009,7 @@ function triggerLoginIntro() {
           </div>
 
           {/* Chat Input Bar */}
-          <div className="p-4 border-t border-slate-800/80 bg-[#0F131D]/90">
+          <div className="p-4 border-t border-slate-800/80 glass-panel">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -976,7 +1023,7 @@ function triggerLoginIntro() {
                 title="Voice Ordering (Speech-to-Text Bonus)"
                 className={`p-3 rounded-xl border transition cursor-pointer ${
                   listening
-                    ? 'bg-red-500/20 border-red-500 text-red-400 animate-pulse'
+                    ? 'bg-orange-500/25 border-orange-500 text-orange-400 animate-mic-ripple'
                     : 'bg-[#161C29] border-slate-700 text-slate-300 hover:border-orange-500 hover:text-orange-400'
                 }`}
               >
@@ -995,7 +1042,7 @@ function triggerLoginIntro() {
               <button
                 type="submit"
                 disabled={sending || !input.trim()}
-                className="px-4 py-3 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white font-semibold text-sm flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40"
+                className="px-4 py-3 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white font-semibold text-sm flex items-center gap-1.5 transition cursor-pointer disabled:opacity-40 chip-glow"
               >
                 {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                 <span className="hidden sm:inline">Send</span>
@@ -1005,7 +1052,7 @@ function triggerLoginIntro() {
         </main>
 
         {/* RIGHT SIDEBAR: Live Cart & Live Order Tracker */}
-        <aside className="hidden lg:flex w-96 shrink-0 border-l border-slate-800/80 bg-[#0F131D] flex-col">
+        <aside className="hidden lg:flex w-96 shrink-0 border-l border-slate-800/80 glass-panel flex-col">
           <div className="p-3 border-b border-slate-800 grid grid-cols-2 gap-2">
             <button
               onClick={() => setActiveTab('cart')}
@@ -1013,7 +1060,7 @@ function triggerLoginIntro() {
                 activeTab === 'cart'
                   ? 'bg-orange-500/15 text-orange-400 border border-orange-500/30'
                   : 'text-slate-400 hover:text-white'
-              }`}
+              } ${cartFlash ? 'animate-cart-pop' : ''}`}
             >
               <ShoppingBag className="w-4 h-4" />
               Live Cart ({cart.items.reduce((s, i) => s + i.quantity, 0)})
@@ -1041,7 +1088,7 @@ function triggerLoginIntro() {
                 </div>
               ) : (
                 <>
-                  <div className="p-3.5 rounded-xl bg-[#151B28] border border-slate-800">
+                  <div className="p-3.5 rounded-xl bg-[#151B28] border border-slate-800 animate-cart-item">
                     <div className="flex items-center justify-between mb-1">
                       <span className="font-semibold text-sm text-white">{cart.restaurant?.name}</span>
                       <button
@@ -1063,7 +1110,7 @@ function triggerLoginIntro() {
 
                   <div className="space-y-2.5">
                     {cart.items.map((item) => (
-                      <div key={item.dish_id} className="p-3 rounded-xl bg-[#151B28] border border-slate-800 flex items-center justify-between gap-2">
+                      <div key={item.dish_id} className="p-3 rounded-xl bg-[#151B28] border border-slate-800 flex items-center justify-between gap-2 animate-cart-item">
                         <div className="min-w-0">
                           <div className="text-sm font-medium text-white truncate">{item.name}</div>
                           <div className="text-xs text-slate-400 flex items-center gap-2 mt-0.5">
@@ -1094,7 +1141,7 @@ function triggerLoginIntro() {
                     ))}
                   </div>
 
-                  <div className="p-4 rounded-xl bg-[#151B28] border border-slate-800 space-y-2 text-sm">
+                  <div className={`p-4 rounded-xl bg-[#151B28] border border-slate-800 space-y-2 text-sm transition ${cartFlash ? 'animate-cart-pop border-orange-500/50' : ''}`}>
                     <div className="flex justify-between text-slate-400">
                       <span>Subtotal</span>
                       <span>₹{cart.subtotal}</span>
@@ -1117,7 +1164,7 @@ function triggerLoginIntro() {
 
                     <button
                       onClick={() => sendMessage('Preview my order so I can confirm and place it')}
-                      className="w-full mt-2 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white font-semibold text-xs transition cursor-pointer"
+                      className="w-full mt-2 py-2.5 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-white font-semibold text-xs transition cursor-pointer chip-glow"
                     >
                       Ask Genie to Preview & Confirm
                     </button>
@@ -1132,10 +1179,10 @@ function triggerLoginIntro() {
               </div>
             ) : (
               orders.map((order) => {
-                const stepIdx = LIFECYCLE.indexOf(order.status);
                 const isCancelled = order.status === 'CANCELLED';
+                const progressPct = ORDER_PROGRESS[order.status] ?? 0;
                 return (
-                  <div key={order.id} className="p-4 rounded-xl bg-[#151B28] border border-slate-800 space-y-3">
+                  <div key={order.id} className="p-4 rounded-xl bg-[#151B28] border border-slate-800 space-y-3 animate-cart-item">
                     <div className="flex items-center justify-between">
                       <div>
                         <div className="text-sm font-bold text-white">{order.restaurant_name}</div>
@@ -1156,15 +1203,11 @@ function triggerLoginIntro() {
 
                     {!isCancelled && (
                       <div className="space-y-1.5">
-                        <div className="flex gap-1">
-                          {LIFECYCLE.map((s, idx) => (
-                            <div
-                              key={s}
-                              className={`h-1.5 flex-1 rounded-full transition-all ${
-                                idx <= stepIdx ? 'bg-orange-500' : 'bg-slate-800'
-                              }`}
-                            />
-                          ))}
+                        <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
+                          <div
+                            className="h-full rounded-full order-progress-fill"
+                            style={{ width: `${progressPct}%` }}
+                          />
                         </div>
                         <div className="flex justify-between text-[10px] text-slate-500">
                           <span>Placed</span>
@@ -1254,7 +1297,7 @@ function ProfileModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="w-full max-w-md bg-[#131823] border border-slate-700 rounded-2xl p-6 shadow-2xl">
+      <div className="w-full max-w-md bg-[#131823] border border-slate-700 rounded-2xl p-6 shadow-2xl animate-msg-in">
         <h3 className="text-lg font-bold text-white mb-1">Profile & Safety Guardrails</h3>
         <p className="text-xs text-slate-400 mb-4">Enforced strictly in backend code for both Genie Chat & MCP tools.</p>
 
