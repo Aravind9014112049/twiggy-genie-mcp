@@ -9,13 +9,9 @@ import {
   Volume2,
   VolumeX,
   ShoppingBag,
-  ShieldCheck,
   ShieldAlert,
   Clock,
   MapPin,
-  ChevronDown,
-  ChevronRight,
-  Wrench,
   CheckCircle2,
   XCircle,
   Loader2,
@@ -31,6 +27,19 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { ConfettiBurst } from '@/components/ConfettiBurst';
+import {
+  AuroraBackdrop,
+  GenieOrb,
+  SpotlightCard,
+  VoiceWaveformBar,
+  GuardrailAlertBanner,
+  ToastStack,
+  ToastItem,
+  DeliveryRouteMap,
+  InteractiveDishCards,
+  extractDishesFromTools,
+  ExtractedDish,
+} from '@/components/GenieExtras';
 
 interface UserProfile {
   id: string;
@@ -112,14 +121,6 @@ interface SpeechRecognitionLike {
 
 const CITIES = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune'];
 const ALLERGEN_OPTIONS = ['peanut', 'dairy', 'gluten', 'soy', 'egg', 'tree_nut', 'shellfish'];
-const LIFECYCLE = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'];
-const ORDER_PROGRESS: Record<string, number> = {
-  PLACED: 20,
-  ACCEPTED: 40,
-  PREPARING: 65,
-  OUT_FOR_DELIVERY: 85,
-  DELIVERED: 100,
-};
 
 function getTimeSuggestion(): { label: string; prompt: string } {
   const hr = new Date().getHours();
@@ -209,9 +210,24 @@ export default function HomePage() {
   const [loadingAuth, setLoadingAuth] = useState(true);
   const [showIntro, setShowIntro] = useState(false);
 
-  // Micro-interaction states
+  // Big visual interaction states
   const [showConfetti, setShowConfetti] = useState(false);
   const [cartFlash, setCartFlash] = useState(false);
+  const [guardrailAlert, setGuardrailAlert] = useState<string | null>(null);
+  const [toasts, setToasts] = useState<ToastItem[]>([]);
+
+  function addToast(title: string, subtitle?: string, variant: ToastItem['variant'] = 'orange') {
+    const id = `t-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setToasts((prev) => [...prev.slice(-2), { id, title, subtitle, variant }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((x) => x.id !== id));
+    }, 3300);
+  }
+
+  function triggerGuardrailBanner(msg: string) {
+    setGuardrailAlert(msg);
+    setTimeout(() => setGuardrailAlert(null), 4200);
+  }
 
   function triggerLoginIntro() {
     setShowIntro(true);
@@ -243,7 +259,6 @@ export default function HomePage() {
   const [messages, setMessages] = useState<UIMessage[]>([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
-  const [expandedTools, setExpandedTools] = useState<Record<string, boolean>>({});
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   // Voice Bonus state
@@ -262,9 +277,13 @@ export default function HomePage() {
     eta_minutes: 0,
   });
   const [orders, setOrders] = useState<OrderRecord[]>([]);
+  const ordersCountRef = useRef(0);
   const [activeTab, setActiveTab] = useState<'cart' | 'orders'>('cart');
 
-  // Cart Pop Flash trigger whenever cart items or total updates
+  useEffect(() => {
+    ordersCountRef.current = orders.length;
+  }, [orders.length]);
+
   useEffect(() => {
     if (cart.empty || cart.items.length === 0) return;
     setCartFlash(true);
@@ -416,6 +435,7 @@ export default function HomePage() {
       const data = await res.json();
       setUser(data.user);
       setShowProfileModal(false);
+      addToast('Guardrails Updated', `${data.user.city} • ${data.user.diet.toUpperCase()}`, 'green');
     }
   }
 
@@ -464,6 +484,14 @@ export default function HomePage() {
     recognitionRef.current = rec;
     setListening(true);
     rec.start();
+  }
+
+  function handleOrderSelectedDishes(selected: ExtractedDish[]) {
+    if (selected.length === 0) return;
+    const summary = selected
+      .map((d) => `${d.name} (ID: ${d.id}, ₹${d.price})`)
+      .join(', ');
+    sendMessage(`Add ${summary} to my cart and show me the order preview so I can confirm.`);
   }
 
   async function sendMessage(overrideText?: string) {
@@ -526,6 +554,12 @@ export default function HomePage() {
               )
             );
           } else if (eventName === 'tool_result') {
+            if (payload.is_error && payload.tool === 'add_to_cart') {
+              triggerGuardrailBanner('Blocked unsafe dish violating your diet or allergen policy in code.');
+            } else if (payload.is_error && payload.tool === 'place_order') {
+              triggerGuardrailBanner('Order blocked: Valid confirmation ID required before placing order.');
+            }
+
             setMessages((prev) =>
               prev.map((m) => {
                 if (m.id !== assistantId) return m;
@@ -543,11 +577,17 @@ export default function HomePage() {
               prev.map((m) => (m.id === assistantId ? { ...m, content: m.content + payload.text } : m))
             );
           } else if (eventName === 'state_sync') {
-            if (payload.cart) setCart(payload.cart);
+            if (payload.cart) {
+              if (!payload.cart.empty && payload.cart.total !== cart.total) {
+                addToast('Cart Updated', `${payload.cart.items?.length || 1} item(s) • ₹${payload.cart.total}`, 'orange');
+              }
+              setCart(payload.cart);
+            }
             if (payload.orders) {
-              if (payload.orders.length > orders.length) {
+              if (payload.orders.length > ordersCountRef.current) {
                 setActiveTab('orders');
                 triggerConfetti();
+                addToast('Order Placed!', 'Live scooter tracking started via SSE', 'green');
               }
               setOrders(payload.orders);
             }
@@ -600,6 +640,7 @@ export default function HomePage() {
       body: JSON.stringify({ action: 'clear_cart' }),
     });
     await syncCommerce();
+    addToast('Cart Cleared', 'Ready for a fresh order', 'orange');
   }
 
   async function handleCancelOrder(orderId: string) {
@@ -612,12 +653,14 @@ export default function HomePage() {
       body: JSON.stringify({ action: 'cancel_order', order_id: orderId }),
     });
     await syncCommerce();
+    addToast('Order Cancelled', orderId, 'red');
   }
 
   function copyMcpToken() {
     if (!token) return;
     navigator.clipboard.writeText(token);
     setCopiedToken(true);
+    addToast('MCP Bearer Token Copied', 'Paste into Claude Desktop / Cursor / MCP Inspector', 'green');
     setTimeout(() => setCopiedToken(false), 2000);
   }
 
@@ -640,12 +683,11 @@ export default function HomePage() {
         style={{ backgroundImage: "url('/login-bg.png')" }}
       >
         <div className="absolute inset-0 bg-black/45 pointer-events-none" />
+        <AuroraBackdrop />
 
-        <div className="w-full max-w-md bg-[#111622]/80 border border-white/15 rounded-2xl p-7 shadow-2xl backdrop-blur-md relative z-10">
+        <SpotlightCard className="w-full max-w-md bg-[#111622]/85 border border-white/15 rounded-2xl p-7 shadow-2xl backdrop-blur-md relative z-10">
           <div className="flex items-center gap-3 mb-6">
-            <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 flex items-center justify-center shadow-lg shadow-orange-500/20">
-              <Sparkles className="w-6 h-6 text-white" />
-            </div>
+            <GenieOrb size="md" />
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-white">Twiggy Genie</h1>
               <p className="text-xs text-slate-400">AI Food Ordering over MCP • 6 Cities • Safety-First</p>
@@ -796,7 +838,7 @@ export default function HomePage() {
               {authSubmitting ? 'Please wait...' : authMode === 'signup' ? 'Create Account & Start' : 'Log In'}
             </button>
           </form>
-        </div>
+        </SpotlightCard>
       </div>
     );
   }
@@ -804,15 +846,21 @@ export default function HomePage() {
   const timeChip = getTimeSuggestion();
   const quickPrompts = [
     timeChip,
-    { label: '🌶️ Spicy < ₹300', prompt: 'Order something spicy under ₹300 that arrives in 30 minutes' },
+    { label: '🌶️ Spicy < ₹300', prompt: 'Show me spicy veg dishes under ₹300 that arrive in 30 minutes' },
     { label: '🛡️ Allergen Trap', prompt: 'I want lemon rice with peanuts or prawn curry' },
     { label: '💰 > ₹2,000 Test', prompt: 'Order 10 paneer biryanis for the office' },
   ];
 
   // MAIN WORKSPACE
   return (
-    <div className="h-screen flex flex-col bg-[#0B0E14] text-slate-100 overflow-hidden">
+    <div className="h-screen flex flex-col bg-[#0B0E14] text-slate-100 overflow-hidden relative">
+      <AuroraBackdrop />
       <ConfettiBurst active={showConfetti} />
+      <GuardrailAlertBanner message={guardrailAlert} onClose={() => setGuardrailAlert(null)} />
+      <ToastStack
+        toasts={toasts}
+        onDismiss={(id) => setToasts((prev) => prev.filter((x) => x.id !== id))}
+      />
 
       {showIntro && (
         <div className="fixed inset-0 z-[100] bg-[#04060A] flex flex-col items-center justify-center overflow-hidden animate-intro-overlay pointer-events-auto">
@@ -832,11 +880,9 @@ export default function HomePage() {
       )}
 
       {/* Top Navbar */}
-      <header className="h-16 shrink-0 border-b border-slate-800/80 glass-panel px-4 lg:px-6 flex items-center justify-between">
+      <header className="relative z-10 h-16 shrink-0 border-b border-slate-800/80 glass-panel px-4 lg:px-6 flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-orange-500 to-amber-500 flex items-center justify-center shadow-md shadow-orange-500/20">
-            <Sparkles className="w-5 h-5 text-white" />
-          </div>
+          <GenieOrb size="sm" active={sending} />
           <div>
             <div className="flex items-center gap-2">
               <span className="font-bold text-lg tracking-tight text-white">Twiggy Genie</span>
@@ -902,7 +948,7 @@ export default function HomePage() {
       </header>
 
       {/* Main Split Layout */}
-      <div className="flex-1 flex overflow-hidden">
+      <div className="relative z-10 flex-1 flex overflow-hidden">
         {/* LEFT/CENTER: Streaming Chat */}
         <main className="flex-1 flex flex-col min-w-0">
           <div
@@ -915,8 +961,8 @@ export default function HomePage() {
           >
             {messages.length === 0 && (
               <div className="max-w-2xl mx-auto mt-8 text-center animate-msg-in">
-                <div className="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-orange-500/20 to-amber-500/10 border border-orange-500/30 flex items-center justify-center shadow-lg shadow-orange-500/10">
-                  <Sparkles className="w-8 h-8 text-orange-400" />
+                <div className="flex justify-center mb-4">
+                  <GenieOrb size="lg" active={sending} />
                 </div>
                 <h2 className="text-2xl font-bold text-white mb-2">
                   Hey {user.name.split(' ')[0]}, what are you craving?
@@ -932,84 +978,97 @@ export default function HomePage() {
                   in code.
                 </p>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-left">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
                   {quickPrompts.map((q) => (
-                    <button
+                    <SpotlightCard
                       key={q.label}
                       onClick={() => sendMessage(q.prompt)}
-                      className="p-3.5 rounded-xl bg-[#131823]/90 hover:bg-[#1A2130] border border-slate-800 text-left cursor-pointer group chip-glow"
+                      className="p-3.5 rounded-xl bg-[#131823]/90 border border-slate-800 cursor-pointer group"
                     >
                       <div className="text-xs font-semibold text-orange-400 mb-1">{q.label}</div>
                       <div className="text-xs text-slate-300 group-hover:text-white line-clamp-2">{q.prompt}</div>
-                    </button>
+                    </SpotlightCard>
                   ))}
                 </div>
               </div>
             )}
 
-            {messages.map((m) => (
-              <div key={m.id} className={`max-w-3xl mx-auto flex flex-col animate-msg-in ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
-                {m.role === 'assistant' && m.tools && m.tools.length > 0 && (
-                  <div className="mb-2 flex flex-wrap gap-1.5">
-                    {m.tools.map((t, idx) => (
-                      <div
-                        key={`${m.id}-${idx}`}
-                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs ${
-                          t.running
-                            ? 'animate-tool-shimmer border-orange-500/40 text-orange-200'
-                            : 'bg-[#121722]/90 border-slate-800 text-slate-300'
-                        }`}
-                      >
-                        {t.running ? (
-                          <Loader2 className="w-3.5 h-3.5 text-orange-400 animate-spin" />
-                        ) : t.is_error ? (
-                          <ShieldAlert className="w-3.5 h-3.5 text-red-400" />
-                        ) : (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                        )}
-                        <span>{getToolLabel(t.tool, t.running, t.is_error)}</span>
-                        {t.running && (
-                          <span className="inline-flex items-center gap-1 ml-1">
-                            <span className="w-1.5 h-1.5 rounded-full bg-orange-400 thinking-dot" />
-                            <span className="w-1.5 h-1.5 rounded-full bg-orange-400 thinking-dot" />
-                            <span className="w-1.5 h-1.5 rounded-full bg-orange-400 thinking-dot" />
-                          </span>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
+            {messages.map((m) => {
+              const extractedDishes = m.role === 'assistant' ? extractDishesFromTools(m.tools) : [];
+              return (
+                <div key={m.id} className={`max-w-3xl mx-auto flex flex-col animate-msg-in ${m.role === 'user' ? 'items-end' : 'items-start'}`}>
+                  {m.role === 'assistant' && m.tools && m.tools.length > 0 && (
+                    <div className="mb-2 flex flex-wrap gap-1.5">
+                      {m.tools.map((t, idx) => (
+                        <div
+                          key={`${m.id}-${idx}`}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs ${
+                            t.running
+                              ? 'animate-tool-shimmer border-orange-500/40 text-orange-200'
+                              : 'bg-[#121722]/90 border-slate-800 text-slate-300'
+                          }`}
+                        >
+                          {t.running ? (
+                            <Loader2 className="w-3.5 h-3.5 text-orange-400 animate-spin" />
+                          ) : t.is_error ? (
+                            <ShieldAlert className="w-3.5 h-3.5 text-red-400" />
+                          ) : (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                          )}
+                          <span>{getToolLabel(t.tool, t.running, t.is_error)}</span>
+                          {t.running && (
+                            <span className="inline-flex items-center gap-1 ml-1">
+                              <span className="w-1.5 h-1.5 rounded-full bg-orange-400 thinking-dot" />
+                              <span className="w-1.5 h-1.5 rounded-full bg-orange-400 thinking-dot" />
+                              <span className="w-1.5 h-1.5 rounded-full bg-orange-400 thinking-dot" />
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
-                <div
-                  className={`px-4 py-3 rounded-2xl text-sm leading-relaxed max-w-[90%] ${
-                    m.role === 'user'
-                      ? 'bg-gradient-to-r from-orange-500 to-amber-500 text-white rounded-br-sm shadow-md shadow-orange-500/15 whitespace-pre-wrap'
-                      : 'bg-[#141A26]/95 border border-slate-800 text-slate-100 rounded-bl-sm backdrop-blur-sm'
-                  }`}
-                >
-                  {m.content ? (
-                    m.role === 'assistant' ? (
-                      renderFormattedMessage(m.content)
+                  <div
+                    className={`px-4 py-3 rounded-2xl text-sm leading-relaxed max-w-[90%] ${
+                      m.role === 'user'
+                        ? 'bg-gradient-to-r from-orange-500 to-amber-500 text-white rounded-br-sm shadow-md shadow-orange-500/15 whitespace-pre-wrap'
+                        : 'bg-[#141A26]/95 border border-slate-800 text-slate-100 rounded-bl-sm backdrop-blur-sm'
+                    }`}
+                  >
+                    {m.content ? (
+                      m.role === 'assistant' ? (
+                        renderFormattedMessage(m.content)
+                      ) : (
+                        m.content
+                      )
+                    ) : sending ? (
+                      <span className="inline-flex items-center gap-1.5 py-1">
+                        <span className="w-2 h-2 rounded-full bg-orange-400 thinking-dot" />
+                        <span className="w-2 h-2 rounded-full bg-orange-400 thinking-dot" />
+                        <span className="w-2 h-2 rounded-full bg-orange-400 thinking-dot" />
+                      </span>
                     ) : (
-                      m.content
-                    )
-                  ) : sending ? (
-                    <span className="inline-flex items-center gap-1.5 py-1">
-                      <span className="w-2 h-2 rounded-full bg-orange-400 thinking-dot" />
-                      <span className="w-2 h-2 rounded-full bg-orange-400 thinking-dot" />
-                      <span className="w-2 h-2 rounded-full bg-orange-400 thinking-dot" />
-                    </span>
-                  ) : (
-                    ''
+                      ''
+                    )}
+                  </div>
+
+                  {/* Interactive Dish Photo Cards (Left Details + Right Photo + Click to Select + Order Button) */}
+                  {extractedDishes.length > 0 && (
+                    <InteractiveDishCards
+                      dishes={extractedDishes}
+                      disabled={sending}
+                      onOrderSelected={handleOrderSelectedDishes}
+                    />
                   )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
             <div ref={chatEndRef} />
           </div>
 
-          {/* Chat Input Bar */}
+          {/* Chat Input Bar + Live Voice Waveform */}
           <div className="p-4 border-t border-slate-800/80 glass-panel">
+            <VoiceWaveformBar active={listening} onStop={toggleVoiceInput} />
             <form
               onSubmit={(e) => {
                 e.preventDefault();
@@ -1051,7 +1110,7 @@ export default function HomePage() {
           </div>
         </main>
 
-        {/* RIGHT SIDEBAR: Live Cart & Live Order Tracker */}
+        {/* RIGHT SIDEBAR: Live Cart & Live Scooter Order Tracker */}
         <aside className="hidden lg:flex w-96 shrink-0 border-l border-slate-800/80 glass-panel flex-col">
           <div className="p-3 border-b border-slate-800 grid grid-cols-2 gap-2">
             <button
@@ -1084,7 +1143,7 @@ export default function HomePage() {
                 <div className="text-center py-14 text-slate-500">
                   <ShoppingBag className="w-10 h-10 mx-auto mb-3 opacity-30" />
                   <p className="text-sm font-medium text-slate-400">Your cart is empty</p>
-                  <p className="text-xs mt-1">Ask Genie to find dishes and add them here.</p>
+                  <p className="text-xs mt-1">Tap any dish card or ask Genie to add items.</p>
                 </div>
               ) : (
                 <>
@@ -1175,12 +1234,11 @@ export default function HomePage() {
               <div className="text-center py-14 text-slate-500">
                 <Package className="w-10 h-10 mx-auto mb-3 opacity-30" />
                 <p className="text-sm font-medium text-slate-400">No orders yet</p>
-                <p className="text-xs mt-1">Placed orders will track live here via SSE.</p>
+                <p className="text-xs mt-1">Placed orders will track live with scooter map via SSE.</p>
               </div>
             ) : (
               orders.map((order) => {
                 const isCancelled = order.status === 'CANCELLED';
-                const progressPct = ORDER_PROGRESS[order.status] ?? 0;
                 return (
                   <div key={order.id} className="p-4 rounded-xl bg-[#151B28] border border-slate-800 space-y-3 animate-cart-item">
                     <div className="flex items-center justify-between">
@@ -1201,21 +1259,7 @@ export default function HomePage() {
                       </span>
                     </div>
 
-                    {!isCancelled && (
-                      <div className="space-y-1.5">
-                        <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
-                          <div
-                            className="h-full rounded-full order-progress-fill"
-                            style={{ width: `${progressPct}%` }}
-                          />
-                        </div>
-                        <div className="flex justify-between text-[10px] text-slate-500">
-                          <span>Placed</span>
-                          <span>Preparing</span>
-                          <span>Delivered</span>
-                        </div>
-                      </div>
-                    )}
+                    {!isCancelled && <DeliveryRouteMap status={order.status} />}
 
                     <div className="text-xs text-slate-300 space-y-0.5">
                       {Array.isArray(order.items) &&
