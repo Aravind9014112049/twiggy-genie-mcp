@@ -1,0 +1,93 @@
+@import "tailwindcss";
+
+:root {
+  --background: #ffffff;
+  --foreground: #171717;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #0a0a0a;
+    --foreground: #ededed;
+  }
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: Arial, Helvetica, sans-serif;
+}
+@keyframes introOverlayLifecycle {
+  0%, 84% { opacity: 1; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.03); }
+}
+
+@keyframes bigTEntrance {
+  0% {
+    opacity: 0;
+    transform: scale(1.9);
+    filter: blur(8px);
+  }
+  25% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    filter: blur(0px);
+  }
+}
+
+@keyframes wordmarkSwipe {
+  0%, 30% {
+    max-width: 0px;
+    opacity: 0;
+    transform: translateX(-18px);
+  }
+  62% {
+    max-width: 520px;
+    opacity: 1;
+    transform: translateX(0px);
+  }
+  100% {
+    max-width: 520px;
+    opacity: 1;
+    transform: translateX(0px);
+  }
+}
+
+@keyframes taglineFade {
+  0%, 55% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  75%, 100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-intro-overlay {
+  animation: introOverlayLifecycle 4.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-big-t {
+  animation: bigTEntrance 4.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-wordmark-swipe {
+  animation: wordmarkSwipe 4.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-tagline-fade {
+  animation: taglineFade 4.2s ease-out forwards;
+}
