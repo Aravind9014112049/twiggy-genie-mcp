@@ -589,3 +589,174 @@ export function InteractiveDishCards({
     </div>
   );
 }
+/* =========================================================
+   9. SMART CONTEXT-AWARE HINTS ABOVE INPUT BOX
+   ========================================================= */
+   export interface QuickHint {
+    label: string;
+    prompt: string;
+    primary?: boolean;
+  }
+  
+  export function extractQuickHints(
+    messages: Array<{
+      role: string;
+      content: string;
+      tools?: Array<{ tool: string; result?: unknown; is_error?: boolean }>;
+    }>,
+    cartEmpty: boolean
+  ): QuickHint[] {
+    const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
+  
+    if (!lastAssistant) {
+      return [
+        { label: '🍽️ Top Restaurants', prompt: 'Show me top-rated open restaurants near me' },
+        { label: '🌶️ Spicy < ₹300', prompt: 'Show me spicy dishes under ₹300' },
+        { label: '🍛 Popular Biryani', prompt: 'Suggest a popular biryani near me' },
+        { label: '⚡ Under 30 mins', prompt: 'What delivers fastest in under 30 minutes?' },
+      ];
+    }
+  
+    const tools = lastAssistant.tools || [];
+    const text = lastAssistant.content || '';
+    const hasTool = (name: string) => tools.some((t) => t.tool === name && !t.is_error);
+  
+    // 1. Order just placed -> Track / Cancel / New order
+    if (hasTool('place_order')) {
+      return [
+        { label: '🛵 Track my order', prompt: 'Track my latest order status', primary: true },
+        { label: '❌ Cancel order', prompt: 'Cancel my latest order' },
+        { label: '🍽️ Order something else', prompt: 'Show me top-rated open restaurants near me' },
+      ];
+    }
+  
+    // 2. Order preview shown OR Genie asking to confirm order -> "Order it!" + edits
+    const askingToConfirm =
+      hasTool('preview_order') ||
+      /confirm|place (the |your )?order|proceed|shall i (order|place)|ready to order|reply.*yes|confirmation/i.test(text);
+  
+    if (askingToConfirm && !cartEmpty) {
+      return [
+        { label: '✅ Yes, order it!', prompt: 'Yes, please place the order now', primary: true },
+        { label: '➕ Make it two', prompt: 'Make the quantity two instead' },
+        { label: '🌶️ Something less spicy', prompt: 'Swap this for something less spicy' },
+        { label: '🗑️ Clear cart', prompt: 'Cancel and clear my cart' },
+      ];
+    }
+  
+    // 3. Dish added to cart -> Preview & Order / Edit
+    if (hasTool('add_to_cart') && !cartEmpty) {
+      return [
+        { label: '✅ Order it (Preview)', prompt: 'Preview my order so I can confirm and place it', primary: true },
+        { label: '➕ Make it two', prompt: 'Make it two' },
+        { label: '🥤 Add drink / dessert', prompt: 'Suggest a drink or dessert from this restaurant' },
+        { label: '🌶️ Swap for less spicy', prompt: 'Swap this for something less spicy' },
+      ];
+    }
+  
+    // 4. Restaurants returned -> Show clickable Restaurant Name hints!
+    if (hasTool('search_restaurants') && !hasTool('get_menu')) {
+      const restNames: string[] = [];
+      for (const t of tools) {
+        if (t.tool !== 'search_restaurants' || t.is_error || !t.result) continue;
+        let data: unknown = t.result;
+        if (
+          typeof data === 'object' &&
+          data !== null &&
+          Array.isArray((data as { content?: unknown[] }).content)
+        ) {
+          const firstText = (data as { content: Array<{ text?: string }> }).content[0]?.text;
+          if (typeof firstText === 'string') {
+            try {
+              data = JSON.parse(firstText);
+            } catch {
+              // ignore
+            }
+          }
+        }
+        if (typeof data === 'object' && data !== null) {
+          const list = (data as { restaurants?: unknown[] }).restaurants;
+          if (Array.isArray(list)) {
+            for (const r of list) {
+              if (r && typeof r === 'object' && typeof (r as { name?: unknown }).name === 'string') {
+                const name = (r as { name: string }).name;
+                if (!restNames.includes(name)) restNames.push(name);
+              }
+            }
+          }
+        }
+      }
+  
+      if (restNames.length > 0) {
+        const restHints: QuickHint[] = restNames.slice(0, 4).map((name) => ({
+          label: `🍽️ ${name}`,
+          prompt: `Show me the menu for ${name}`,
+        }));
+        restHints.push({ label: '⚡ Fastest one?', prompt: 'Which of these delivers the fastest?' });
+        return restHints;
+      }
+    }
+  
+    // 5. Menu shown -> Helpful follow-ups
+    if (hasTool('get_menu')) {
+      return [
+        ...(cartEmpty
+          ? []
+          : [{ label: '✅ Order it (Preview)', prompt: 'Preview my order so I can confirm and place it', primary: true }]),
+        { label: '🌶️ Best spicy dish', prompt: 'Which is the best spicy dish on this menu?' },
+        { label: '💰 Budget pick', prompt: 'Which is the best budget-friendly dish here?' },
+        { label: '🍽️ Other restaurants', prompt: 'Show me other open restaurants nearby' },
+      ];
+    }
+  
+    // 6. Default fallback
+    if (!cartEmpty) {
+      return [
+        { label: '✅ Order it (Preview)', prompt: 'Preview my order so I can confirm and place it', primary: true },
+        { label: '👀 View my cart', prompt: 'Show me what is in my cart' },
+        { label: '➕ Make it two', prompt: 'Make it two' },
+      ];
+    }
+  
+    return [
+      { label: '🍽️ Top Restaurants', prompt: 'Show me top-rated open restaurants near me' },
+      { label: '🌶️ Spicy < ₹300', prompt: 'Show me spicy dishes under ₹300' },
+      { label: '🍛 Popular Biryani', prompt: 'Suggest a popular biryani near me' },
+    ];
+  }
+  
+  export function SmartInputHints({
+    hints,
+    disabled,
+    onSelect,
+  }: {
+    hints: QuickHint[];
+    disabled?: boolean;
+    onSelect: (prompt: string) => void;
+  }) {
+    if (hints.length === 0) return null;
+  
+    return (
+      <div className="max-w-3xl mx-auto mb-2.5 flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+        <span className="text-[10px] uppercase tracking-wider font-semibold text-slate-500 shrink-0 flex items-center gap-1">
+          <Sparkles className="w-3 h-3 text-orange-400" />
+          Hints:
+        </span>
+        {hints.map((h) => (
+          <button
+            key={h.label}
+            type="button"
+            disabled={disabled}
+            onClick={() => onSelect(h.prompt)}
+            className={`shrink-0 px-3 py-1.5 rounded-full text-xs font-medium border transition-all duration-200 cursor-pointer disabled:opacity-40 animate-msg-in ${
+              h.primary
+                ? 'bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 border-orange-400 text-white font-semibold shadow-[0_0_16px_rgba(249,115,22,0.45)]'
+                : 'bg-[#161C29]/90 hover:bg-[#1E2638] border-slate-700/90 hover:border-orange-500/60 text-slate-200 hover:text-white'
+            }`}
+          >
+            {h.label}
+          </button>
+        ))}
+      </div>
+    );
+  }

@@ -39,6 +39,8 @@ import {
   InteractiveDishCards,
   extractDishesFromTools,
   ExtractedDish,
+  SmartInputHints,
+  extractQuickHints,
 } from '@/components/GenieExtras';
 
 interface UserProfile {
@@ -1069,6 +1071,11 @@ export default function HomePage() {
           {/* Chat Input Bar + Live Voice Waveform */}
           <div className="p-4 border-t border-slate-800/80 glass-panel">
             <VoiceWaveformBar active={listening} onStop={toggleVoiceInput} />
+            <SmartInputHints
+  hints={extractQuickHints(messages, cart.empty)}
+  disabled={sending}
+  onSelect={(prompt) => sendMessage(prompt)}
+/>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
