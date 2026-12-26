@@ -33,7 +33,7 @@ Every safety constraint—allergen blocking, dietary rules (Veg / Jain / Eggetar
 
 ### 1. Generate a Fresh User Token (`POST /api/eval/token`)
 ```bash
-curl -X POST https://YOUR-LIVE-URL/api/eval/token \
+curl -X POST [https://twiggy-genie-mcp-mu.vercel.app](https://twiggy-genie-mcp-mu.vercel.app)/api/eval/token \
   -H "Content-Type: application/json" \
   -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}'
 ```
@@ -46,7 +46,7 @@ Response:
 ```
 
 ### 2. Connect from MCP Inspector / Claude Desktop / Cursor
-- **Endpoint:** `https://YOUR-LIVE-URL/mcp` (or `http://localhost:3000/mcp` locally)
+- **Endpoint:** `[https://twiggy-genie-mcp-mu.vercel.app](https://twiggy-genie-mcp-mu.vercel.app)/mcp` (or `http://localhost:3000/mcp` locally)
 - **Transport:** Streamable HTTP (`POST`)
 - **Header:** `Authorization: Bearer <token>`
 
@@ -77,9 +77,9 @@ Executed via `npx tsx scripts/eval.ts` against `data/intents.json` (first 25 int
 
 1. **Clone & install dependencies**
    ```bash
-   git clone <your-repo-url>
-   cd twiggy-genie
-   npm install
+git clone https://github.com/Aravind9014112049/twiggy-genie-mcp.git
+cd twiggy-genie-mcp
+npm install
    ```
 2. **Configure environment variables**
    Copy `.env.example` to `.env.local` and fill in your Supabase URL, Supabase Secret/Service Role Key, Gemini API Key, and JWT Secret.
